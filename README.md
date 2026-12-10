@@ -74,3 +74,19 @@ Model hasil training disimpan ke `process_ai/models/cv-ranker-finetuned/` dan ot
 ```bash
 uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
 ```
+
+## CI/CD (GitHub Actions -> GHCR -> VPS via SSH)
+
+Workflow berada di [ci-cd.yml](.github/workflows/ci-cd.yml) menggunakan template [docker-compose.deploy.example.yml](docker-compose.deploy.example.yml) (`docker-compose.deploy.yml` masuk `.gitignore` sehingga tidak ikut ter-push ke repo):
+- **Push ke `staging`**: build & push image `ghcr.io/<owner>/<repo>:staging`, lalu deploy via SSH ke `~/aicv/staging/backend` (container `aicv-api-staging`, port `127.0.0.1:8001:8000`, network `aicv-network-staging`).
+- **Push ke `main`**: build & push image `ghcr.io/<owner>/<repo>:prod` & `:latest`, lalu deploy via SSH ke `~/aicv/prod/backend` (container `aicv-api-prod`, port `127.0.0.1:8000:8000`, network `aicv-network-prod`).
+
+### GitHub Secrets yang Wajib Diisi
+Di **Settings → Secrets and variables → Actions** pada repository GitHub:
+- `VPS_HOST` — IP atau hostname VPS
+- `VPS_USER` — User SSH di VPS (harus punya izin menjalankan `docker`)
+- `VPS_SSH_KEY` — Private key SSH untuk login ke VPS
+- `VPS_PORT` *(opsional)* — Port SSH (default `22`)
+- `GHCR_TOKEN` *(wajib jika package GHCR private)* — GitHub PAT (`read:packages`) untuk `docker pull` dari VPS
+- `GHCR_USERNAME` *(opsional)* — Username GitHub pemilik token (default: `github.actor`)
+

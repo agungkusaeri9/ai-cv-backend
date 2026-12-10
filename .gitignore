@@ -5,9 +5,10 @@ __pycache__/
 *.egg-info/
 .ipynb_checkpoints/
 
-# Environment
+# Environment & deploy override
 .env
 .env.local
+docker-compose.deploy.yml
 
 # Generated logs, evaluation outputs, and large trained models
 process_ai/logging/*.json
