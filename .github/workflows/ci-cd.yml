@@ -160,6 +160,7 @@ jobs:
 
             NETWORK_NAME="aicv-network-${APP_ENV}"
             docker network inspect "${NETWORK_NAME}" >/dev/null 2>&1 || docker network create "${NETWORK_NAME}"
+            docker network inspect "aicv-monitoring" >/dev/null 2>&1 || docker network create "aicv-monitoring"
 
             docker compose -p "aicv-${APP_ENV}-backend" -f docker-compose.deploy.yml pull
             docker compose -p "aicv-${APP_ENV}-backend" -f docker-compose.deploy.yml up -d --remove-orphans

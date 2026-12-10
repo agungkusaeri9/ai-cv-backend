@@ -15,7 +15,10 @@ services:
       - ./logging:/app/process_ai/logging
       - aicv_hf_cache:/root/.cache/huggingface
     networks:
-      - aicv-network
+      aicv-network: {}
+      aicv-monitoring:
+        aliases:
+          - aicv-api-${APP_ENV:-prod}
 
 volumes:
   aicv_hf_cache:
@@ -24,4 +27,7 @@ volumes:
 networks:
   aicv-network:
     name: aicv-network-${APP_ENV:-prod}
+    external: true
+  aicv-monitoring:
+    name: aicv-monitoring
     external: true

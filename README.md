@@ -45,6 +45,7 @@ aicv-backend/
 
 Jalankan dari dalam folder `aicv-backend/`:
 ```powershell
+wsl docker network create aicv-monitoring # jalankan sekali jika belum ada
 wsl docker compose up -d --build
 ```
 - FastAPI Docs (Swagger): `http://127.0.0.1:8000/docs`

@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import threading
+import time
 
 AICV_ROOT = Path(__file__).resolve().parent.parent
 if str(AICV_ROOT) not in sys.path:
@@ -38,6 +39,13 @@ from process_ai.run_logger import (
     list_ranking_logs,
     read_ranking_log,
     save_ranking_log,
+)
+from api.metrics import (
+    init_ai_gauges,
+    record_ranking_metrics,
+    set_feedback_count,
+    set_training_state,
+    setup_metrics,
 )
 from api.schemas import (
     FeedbackListResponse,
@@ -174,6 +182,7 @@ async def lifespan(app: FastAPI):
         "message": "Belum ada sesi training yang dijalankan.",
         "error": None,
     }
+    init_ai_gauges(feedback_count=len(load_feedback_records()), state="idle")
     yield
 
 
@@ -199,6 +208,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+setup_metrics(app)
 
 
 def get_ranker(model_id: str | None = None) -> tuple[CVRanker, dict[str, str]]:
@@ -225,6 +235,7 @@ def _run_and_log_semantic(
     model_id: str | None = None,
 ) -> RankResponse:
     """Execute semantic ranking, persist detailed calculation log, and return response."""
+    started = time.perf_counter()
     ranker, entry = get_ranker(model_id)
     clean_title = job_title.strip() or "Untitled Job"
     payload = ranker.rank_candidates(
@@ -232,6 +243,7 @@ def _run_and_log_semantic(
         job_description=job_description,
         candidates=candidates,
     )
+    elapsed = time.perf_counter() - started
     payload["model"] = entry["id"]
     log_context = payload.pop("_log_context")
     log_file = save_ranking_log(
@@ -250,6 +262,13 @@ def _run_and_log_semantic(
             "total_candidates": len(log_context["results"]),
             "ranking": log_context["results"],
         }
+    )
+    record_ranking_metrics(
+        endpoint=endpoint,
+        method="semantic",
+        model=entry["id"],
+        candidate_count=len(log_context["results"]),
+        duration_seconds=elapsed,
     )
     return RankResponse(log_file=log_file, **payload)
 
@@ -368,6 +387,7 @@ def submit_training_feedback(payload: FeedbackSubmitRequest) -> FeedbackSubmitRe
         items=items_to_save,
         source_log_file=payload.log_file,
     )
+    set_feedback_count(result["total_records"])
     return FeedbackSubmitResponse(**result)
 
 
@@ -375,6 +395,7 @@ def submit_training_feedback(payload: FeedbackSubmitRequest) -> FeedbackSubmitRe
 def reset_training_feedback() -> dict:
     """Clear stored HRD feedback training records."""
     clear_feedback_records()
+    set_feedback_count(0)
     return {"status": "cleared", "total_records": 0}
 
 
@@ -431,6 +452,7 @@ def start_training(payload: TrainStartRequest) -> TrainingStatusResponse:
             "message": f"Sedang melatih {output_name} ({len(examples)} data, {payload.epochs} epoch)...",
             "error": None,
         }
+        set_training_state("running")
         snapshot = dict(app.state.training_status)
 
     def _run_job() -> None:
@@ -456,6 +478,7 @@ def start_training(payload: TrainStartRequest) -> TrainingStatusResponse:
                         "error": None,
                     }
                 )
+            set_training_state("completed")
         except Exception as exc:
             with lock:
                 app.state.training_status.update(
@@ -466,6 +489,7 @@ def start_training(payload: TrainStartRequest) -> TrainingStatusResponse:
                         "error": str(exc),
                     }
                 )
+            set_training_state("failed")
 
     worker = threading.Thread(target=_run_job, daemon=True)
     worker.start()
@@ -492,12 +516,14 @@ def rank_cvs(payload: RankRequest) -> RankResponse:
 @app.post("/rank/tfidf", response_model=TfidfRankResponse)
 def rank_cvs_tfidf(payload: RankRequest) -> TfidfRankResponse:
     """Rank candidate CVs using the TF-IDF cosine similarity baseline."""
+    started = time.perf_counter()
     clean_title = payload.job_title.strip() or "Untitled Job"
     candidates = [item.model_dump() for item in payload.candidates]
     df = rank_with_tfidf(
         job_description=payload.job_description,
         candidates=candidates,
     )
+    elapsed = time.perf_counter() - started
     results = df.to_dict(orient="records")
     log_file = save_ranking_log(
         {
@@ -509,6 +535,13 @@ def rank_cvs_tfidf(payload: RankRequest) -> TfidfRankResponse:
             "total_candidates": len(results),
             "ranking": results,
         }
+    )
+    record_ranking_metrics(
+        endpoint="/rank/tfidf",
+        method="tfidf",
+        model="tfidf",
+        candidate_count=len(results),
+        duration_seconds=elapsed,
     )
     return TfidfRankResponse(job_title=clean_title, log_file=log_file, results=results)
 
